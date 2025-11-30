@@ -1,0 +1,103 @@
+背景与问题（我现在只讨论部分前后端业务，考虑不周见谅）
+我们在用 AI 辅助编码（vibe coding）时：
+
+分工不清：分析是必须的，Code Review 也有价值，但“生成大量模板化代码”是否一定要靠模型逐段产出？
+成本不稳：用高阶模型（如 Claude/gpt5 等）做简单模板生成，token 与时间很难对 ROI 交代。
+业务雷同：后端的分层（Entity/DAO/Service/Controller），前端的表格/表单/CRUD，天然高度模板化。
+能力错配：大模型适合构思/诊断/润色，不适合“批量机械生成”。把上下文浪费在重复骨架上，感觉不太合适。
+业务雷同：几个典型模板片段
+后端（Spring Boot）中的 CRUD 基本形态高度一致：
+
+// Entity（字段和注解可模板化）
+@Data @Entity
+public class User {
+  @Id @GeneratedValue private Long id;
+  private String name;
+  private String role;
+}
+
+// Repository（接口签名可模板化）
+public interface UserRepository extends JpaRepository<User, Long> {}
+
+// Service（方法骨架可模板化）
+@Service
+public class UserService {
+  @Autowired private UserRepository repo;
+  public Page<User> list(Pageable pageable) { return repo.findAll(pageable); }
+  public User create(User u) { return repo.save(u); }
+  public User update(Long id, User u) { u.setId(id); return repo.save(u); }
+  public void delete(Long id) { repo.deleteById(id); }
+}
+
+// Controller（路由/方法签名可模板化）
+@RestController @RequestMapping("/api/users")
+public class UserController {
+  @Autowired private UserService svc;
+  @GetMapping public Page<User> list(Pageable p){ return svc.list(p);} 
+  @PostMapping public User create(@RequestBody User u){ return svc.create(u);} 
+  @PutMapping("/{id}") public User update(@PathVariable Long id,@RequestBody User u){ return svc.update(id,u);} 
+  @DeleteMapping("/{id}") public void delete(@PathVariable Long id){ svc.delete(id);} 
+}
+前端（Vue/React）表格/表单也呈现“同构骨架”：
+
+<!-- Vue + Element Plus：列表页骨架（列/分页/空态可参数化） -->
+<template>
+  <el-card>
+    <el-table :data="rows">
+      <el-table-column v-for="col in columns" :key="col.key" :prop="col.key" :label="col.title" />
+    </el-table>
+    <el-empty v-if="rows.length===0" description="No Data" />
+    <el-pagination layout="prev, pager, next" :total="total" />
+  </el-card>
+</template>
+// React + AntD：列表页骨架（列/分页/空态可参数化）
+const columns = [
+  { dataIndex: 'id', key: 'id', title: 'ID', sorter: true },
+  { dataIndex: 'name', key: 'name', title: 'Name' },
+]
+return (
+  <Table rowKey={(r)=>r.id} columns={columns} dataSource={data}
+         pagination={{ pageSize: 10 }} locale={{ emptyText: 'No Data' }} />
+)
+// Service（可切换 axios/request 等适配）
+export async function fetchUserList(params?: any){
+  return axios.get('/api/users', { params })
+}
+这些片段的“通用骨架 + 少量参数化”特征，正是适合做成模板流水线的理由。
+
+目标与思路（让机器各司其职）
+我们希望：
+
+大模型只做“高价值”的工作：分析架构、审阅代码、指出风险、优化实现。
+模板化的“重复性劳动”，采用MCP（Model Context Protocol）服务做成流水线工具：
+统一输入规范（ComponentSpec/DB Schema）
+模板渲染引擎生成骨架（前端/后端）
+落盘前先 dry-run + diff，让人/模型审阅后再覆盖
+于是我们做了两件事：
+
+后端代码自动化：DBJavaGenix（MCP 服务），数据库分析 + 分层代码生成（Entity/DAO/Service/Controller/Mapper）。
+前端代码自动化：FrontGenix（MCP 服务），基于 ComponentSpec 生成 Vue/React 的 component/page/table/form/CRUD 与通用片段。
+流程建议
+先读工程（read_project），明确技术栈/目录/依赖；
+再用规范（ComponentSpec/DB Schema）驱动“骨架生成”，只生成“70% 可模板化部分”；
+然后让模型做 code review，指出风险与优化点；
+人/模型据此微调（revise），专注“30% 个性化/业务复杂度”；
+形成“dry‑run → diff → 落盘 → review → revise”的闭环。
+我们做了什么（现状回顾）
+DBJavaGenix（后端 MCP）：
+
+多数据库：MySQL/PostgreSQL/SQLite
+分层代码：Entity/DAO/Service/Controller/Mapper
+三套模板：Default / MybatisPlus / MybatisPlus‑Mixed
+仓库：GitHub - ZhaoXingPeng/DBJavaGenix: 智能数据库代码生成工具基于MCP架构，支持MySQL等多种数据库，自动生成Entity、DAO、Service及Controller等完整分层代码，大幅提升开发效率。依托MCP协议，具备强大扩展与集成能力，可智能推断表关系与业务语义。集成Mustache、MapStruct和Lombok，实现跨语言生成、高效映射和代码简化，并提供依赖自动管理，保障项目稳定。
+FrontGenix（前端 MCP）：
+
+模板：Vue(ELPlus/AntDV) / React(AntD/MUI) 的 basic/table/form/CRUD + 通用片段（service/route）
+上下文：命名映射、表格列（width/align/sorter/ellipsis/fixed）、表单字段（Input/Select/Date + rules + optionsApi）
+生成：dry_run/diff/冲突策略；路径规范化落盘；路由别名注入
+仓库：还在弄
+模板化的部分，本质是“把需求映射到约定的骨架”。这件事对人和大模型都枯燥低效，却很适合被工具化、标准化、自动化。
+
+当我们把“分析、抽象、改错”交还给模型，人精力回到“做判断和创造”上时，工程效率和质量会一并提升。
+
+——这就是我们选择 MCP + 模板化流水线的原因。

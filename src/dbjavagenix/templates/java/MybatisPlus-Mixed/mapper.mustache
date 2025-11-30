@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="{{daoPackage}}.{{className}}Dao">
+
+    <resultMap type="{{entityPackage}}.{{className}}" id="{{className}}Map">
+        <id property="{{primaryKeyName}}" column="{{primaryKeyColumn}}"/>
+{{#otherColumns}}
+        <result property="{{javaName}}" column="{{name}}" jdbcType="{{jdbcType}}"/>
+{{/otherColumns}}
+    </resultMap>
+
+    <!-- 批量插入 -->
+    <insert id="insertBatch" keyProperty="{{primaryKeyName}}" useGeneratedKeys="true">
+        insert into {{tableName}}({{#otherColumns}}{{name}}{{#hasNext}}, {{/hasNext}}{{/otherColumns}})
+        values
+        <foreach collection="entities" item="entity" separator=",">
+        ({{#otherColumns}}#{entity.{{javaName}}}{{#hasNext}}, {{/hasNext}}{{/otherColumns}})
+        </foreach>
+    </insert>
+    
+    <!-- 批量插入或按主键更新 -->
+    <insert id="insertOrUpdateBatch" keyProperty="{{primaryKeyName}}" useGeneratedKeys="true">
+        insert into {{tableName}}({{#otherColumns}}{{name}}{{#hasNext}}, {{/hasNext}}{{/otherColumns}})
+        values
+        <foreach collection="entities" item="entity" separator=",">
+            ({{#otherColumns}}#{entity.{{javaName}}}{{#hasNext}}, {{/hasNext}}{{/otherColumns}})
+        </foreach>
+        as new
+        on duplicate key update
+        {{#otherColumns}}{{name}} = new.{{name}}{{#hasNext}}, {{/hasNext}}{{/otherColumns}}
+    </insert>
+
+</mapper>
